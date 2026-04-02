@@ -2,6 +2,17 @@ let wrapper = document.getElementById("map-wrapper")
 let container = document.getElementById("zoom-container")
 let svg = document.getElementById("indonesia-map")
 let paths = svg.querySelectorAll("path"); // querySelectorAll menghasilkan list
+let overlaySvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+overlaySvg.style.cssText = `
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+
+`
+overlaySvg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+container.append(overlaySvg);
 
 paths.forEach(path => {
     // Saat mouse masuk
@@ -36,6 +47,8 @@ let TRANSPORT_MODES = {
     airplane: { color: "#000000", speed: 800, cost: 1000, label: "Airplane"},
 }
 
+let LINE_OFFSETS = {train: 0, bus: -3, airplane: 3};
+let LABEL_OFFSETS = {train: -12, bus: 10, airplane: -24}; 
 function updateContainer() {
     container.style.transform = `translate(${pointX}px, ${pointY}px) scale(${scale})`
 }
@@ -160,7 +173,7 @@ let modalConnection = document.getElementById("modal-connection");
 let inputDistance = document.getElementById("distance");
 let inputMethod = document.getElementById("method")
 let buttonCloseConnection = document.getElementById("close-connection");
-let buttonSubmitConnection = document.getElementById("")
+let buttonSubmitConnection = document.getElementById("submit-connection")
 
 buttonCloseConnection.onclick = () => {
     closeConnection();
@@ -239,15 +252,21 @@ function addMarker(x, y, name, forceId = null) {
         else{
             startConnect(id)
         }
+   
+        
     })
 
     el.querySelector(`#marker-${id}`).addEventListener("dblclick", (e) => {
         e.stopPropagation()
     })
 
+    return point;
+
 }
 
 function finishConnect(targetId) {
+    console.log(targetId);
+    
     let source = points.find(p => p.id == connectSourceId);
     let target = points.find(p => p.id == targetId);
     if(!source || !target || source.id == target.id) {cancelConnect(); return;}
@@ -265,24 +284,41 @@ function startConnect(sourceId) {
     cancelConnect();
 
     connectSourceId = sourceId;
+   
+    
     points.find(p => p.id == sourceId).el.style.filter = "drop-shadow(0 0 8px #a855f7)";
 }
 
 function cancelConnect() {
     if(connectSourceId !== null) {
-        let src = points.find(p => p.id === connectSourceId);
+        let src = points.find(p => p.id == connectSourceId);
         if(src)  src.el.style.filter = "";
         connectSourceId = null;
     }
 }
 
 function deleteMarker(id) {
+    
     let index = points.findIndex(p => p.id == id );
     if(index == -1) return;
+
+    
+    
+
     points.forEach(p => {p.connections.filter(c => c !== id)})
+
+     overlaySvg.querySelectorAll("line").forEach(s => {
+        if(s.dataset.connect.split("-").includes(String(id)) ) s.remove();
+        
+     });
+
+     overlaySvg.querySelectorAll("text").forEach(t => {
+        if(t.dataset.connect.split("-").includes(String(id))) t.remove();
+     })
 
     points[index].el.remove();
     points.splice(index, 1);
+    saveToStorage();
 }
 
 function closeConnection() {
@@ -294,7 +330,7 @@ function closeConnection() {
     cancelConnect();
 }
 
-buttonSubmitConnection.onclick = () => {
+buttonSubmitConnection.addEventListener("click", () => {
     let distance = parseFloat(inputDistance.value);
     let method = inputMethod.value;
     if(!distance || distance <= 0) {alert("masukan jarak yang valid"); return;}
@@ -310,14 +346,88 @@ buttonSubmitConnection.onclick = () => {
     let conn = {to: target.id, distance, mode: method, color: mode.color, speed: mode.speed, cost: mode.cost};
     source.connections.push(conn);
     target.connections.push({...conn, to: source.id})
-}
+    drawLine(source, target, method, distance);
+    saveToStorage()
+    closeConnection();
+    console.log(points);
+    
+})
 
 function drawLine(source, target, method, distance) {
-    const mode = TRANSPORT_MODES[method];
-    const connectKey = `${source.id}-${target.id}`;
+    // const mode = TRANSPORT_MODES[method];
+    // const connectKey = `${source.id}-${target.id}`;
 
-    let dx = target.x - source.x;
-    let dy = target.y - source.y;
+    // let dx = target.x - source.x;
+    // let dy = target.y - source.y;
+    // let len = Math.sqrt(dx * dx + dy * dy);
+
+    // let px = -dy / len;
+    // let py = dx / len;
+
+    // let lineOff = LINE_OFFSETS[method] || 0;
+    // let x1 = source.x + px * lineOff;
+    // let y1 = source.y + py * lineOff;
+    // let x2 = target.x + px * lineOff;
+    // let y2 = target.y + py * lineOff;
+
+    // let line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    // line.setAttribute("x1", x1); line.setAttribute("y1", y1);
+    // line.setAttribute("x2", x2); line.setAttribute("y2", y2);
+    // line.setAttribute("stroke", mode.color);
+    // line.setAttribute("stroke-width", "2.5");
+    // line.setAttribute("stroke-linecap", "round");
+    // line.style.cursor = "pointer";
+    // line.style.pointerEvents = "stroke";
+    // line.dataset.connect = connectKey;
+    // line.dataset.mode = mode;
+    
+    // overlaySvg.append(line);
+
+    let mode = TRANSPORT_MODES[method];
+    let connectKey = `${source.id}-${target.id}`;
+
+
+    let jarakX = source.x - target.x;
+    let jarakY = source.y - target.y;
+
+    let jarak = Math.sqrt(jarakX * jarakX + jarakY * jarakY);
+
+    let geserX = -jarakY / jarak;
+    let geserY = jarakX / jarak;
+
+    let lineOff = LINE_OFFSETS[method] || 0;
+    let x1 = source.x + geserX * lineOff;
+    let y1 = source.y + geserY * lineOff;
+    let x2 = target.x + geserX * lineOff;
+    let y2 = target.y + geserY * lineOff;
+    let line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    
+    line.setAttribute("x1", x1); line.setAttribute("y1", y1);
+    line.setAttribute("x2", x2); line.setAttribute("y2", y2);
+    line.setAttribute("stroke", mode.color);
+    line.setAttribute("stroke-width", "2.5");
+
+    line.dataset.connect = connectKey;
+    overlaySvg.append(line);
+
+   // Hapus seluruh bagian text & textPath lama, ganti dengan ini:
+let mx = (x1 + x2) / 2;
+let my = (y1 + y2) / 2;
+
+let text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+text.setAttribute("x", mx);
+text.setAttribute("y", my - 8); // sedikit di atas garis
+text.setAttribute("fill", mode.color);
+text.setAttribute("font-size", "11px");
+text.setAttribute("font-weight", "bold");
+text.setAttribute("text-anchor", "middle");
+text.setAttribute("dominant-baseline", "middle");
+text.setAttribute("style", "paint-order:stroke; stroke:white; stroke-width:3px; pointer-events:none;");
+text.textContent = `${distance} km`;
+text.dataset.connect = connectKey;
+overlaySvg.append(text);
+    
+    
 
 }
 
@@ -325,4 +435,52 @@ function saveToStorage() {
     localStorage.setItem("map-points", JSON.stringify(
         points.map(p => ({id: p.id, x: p.x, y: p.y, name: p.name, connections: p.connections }))
     ));
+
 }
+
+function loadFormStorage() {
+    let data = JSON.parse(localStorage.getItem("map-points")) || [];
+    if(!data || data.length <= 0) return;
+   
+    points = [];
+
+    nextId = Math.max(...data.map(p => Number(p.id) ?? 1)) + 1;
+    
+    data.forEach(d => {
+        const pt = addMarker(d.x, d.y, d.name, d.id);
+
+        pt.connections = d.connections ?? [];
+    })
+
+    const drawn = new Set();
+    data.forEach(d => {
+        d.connections.forEach(conn => {
+            const pairKey = [d.id, conn.to].sort().join("-") + conn.mode;
+            if(!drawn.has(pairKey)) {
+                const src = points.find(pt => Number(pt.id) == Number(d.id));
+                const tgt = points.find(pt => Number(pt.id) == Number(conn.to))
+                if(src && tgt) {
+                    drawLine(src, tgt,conn.mode, conn.distance);
+                    drawn.add(pairKey);
+                }
+            }
+        })  
+    })
+}
+
+function setupSvg() {
+    let W = container.scrollWidth;
+    let H = container.scrollHeight;
+    svg.setAttribute("width", W); 
+    svg.setAttribute("height", H);
+    svg.style.position = "absolute";
+    svg.style.top = "0";
+    svg.style.left = "0"
+    svg.style.width = W + "px"
+    svg.style.height = H + "px"
+    svg.removeAttribute("viewBox");
+}
+
+
+loadFormStorage()
+console.log(points);
